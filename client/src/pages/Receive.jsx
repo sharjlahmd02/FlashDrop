@@ -10,7 +10,10 @@ import styles from "./Transfer.module.css";
 function formatBytes(bytes) {
   if (!bytes) return "0 B";
   const units = ["B", "KB", "MB", "GB"];
-  const i = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
+  const i = Math.min(
+    units.length - 1,
+    Math.floor(Math.log(bytes) / Math.log(1024)),
+  );
   return `${(bytes / 1024 ** i).toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
 }
 
@@ -92,7 +95,7 @@ export default function Receive() {
           setStage("transferring");
           try {
             const { blob, name } = await receiveFile(peer, (pct) =>
-              setProgress(pct)
+              setProgress(pct),
             );
             doneRef.current = true;
             setResult({ blob, name });
@@ -114,7 +117,10 @@ export default function Receive() {
           console.log("[FlashDrop] ICE state:", peer._pc.iceConnectionState);
         });
         peer._pc?.addEventListener("connectionstatechange", () => {
-          console.log("[FlashDrop] connection state:", peer._pc.connectionState);
+          console.log(
+            "[FlashDrop] connection state:",
+            peer._pc.connectionState,
+          );
         });
 
         socket.once("peer-left", () => {
@@ -131,7 +137,7 @@ export default function Receive() {
         });
       });
     },
-    [stopScanner]
+    [stopScanner],
   );
 
   useEffect(() => {
@@ -166,10 +172,12 @@ export default function Receive() {
               joinWithCode(decodedText);
             }
           },
-          () => {}
+          () => {},
         );
       } catch (err) {
-        setErrorMsg("Camera access needed to scan a QR code.");
+        console.error("[FlashDrop] camera error:", err);
+        const reason = err?.name ? ` (${err.name})` : "";
+        setErrorMsg(`Camera access needed to scan a QR code.${reason}`);
         setStage("error");
       }
     }, 0);
@@ -193,7 +201,10 @@ export default function Receive() {
   };
 
   const handleDigitPaste = (e) => {
-    const pasted = e.clipboardData.getData("text").replace(/[^0-9]/g, "").slice(0, 6);
+    const pasted = e.clipboardData
+      .getData("text")
+      .replace(/[^0-9]/g, "")
+      .slice(0, 6);
     if (!pasted) return;
     e.preventDefault();
     const next = Array(6).fill("");
@@ -240,7 +251,10 @@ export default function Receive() {
             </span>
             <span>Scan QR</span>
           </button>
-          <button className={styles.choiceCard} onClick={() => setStage("enter")}>
+          <button
+            className={styles.choiceCard}
+            onClick={() => setStage("enter")}
+          >
             <span className={styles.choiceIconWrap} aria-hidden="true">
               <Keyboard size={20} strokeWidth={2} />
             </span>
@@ -248,7 +262,12 @@ export default function Receive() {
           </button>
         </div>
         <p className={styles.hint}>
-          <Info size={13} strokeWidth={2} className={styles.hintIcon} aria-hidden="true" />
+          <Info
+            size={13}
+            strokeWidth={2}
+            className={styles.hintIcon}
+            aria-hidden="true"
+          />
           Ask the sender for their QR code or 6-digit code. Files transfer
           directly to this device — nothing passes through a server.
         </p>
@@ -297,7 +316,10 @@ export default function Receive() {
               />
             ))}
           </div>
-          <button className={styles.secondaryButton} onClick={() => setStage("choose")}>
+          <button
+            className={styles.secondaryButton}
+            onClick={() => setStage("choose")}
+          >
             <ArrowLeft size={14} strokeWidth={2} />
             Back
           </button>
@@ -311,7 +333,9 @@ export default function Receive() {
       <div className={styles.wrap}>
         <h1 className={styles.title}>Receive a file</h1>
         <div className={styles.card}>
-          <StatusBanner variant="error">{errorMsg || "Something went wrong."}</StatusBanner>
+          <StatusBanner variant="error">
+            {errorMsg || "Something went wrong."}
+          </StatusBanner>
           <button className={styles.primaryButton} onClick={retry}>
             Try again
           </button>
@@ -331,9 +355,14 @@ export default function Receive() {
 
         {stage === "transferring" && (
           <>
-            <StatusBanner variant="progress">Receiving file… {progress}%</StatusBanner>
+            <StatusBanner variant="progress">
+              Receiving file… {progress}%
+            </StatusBanner>
             <div className={styles.progressTrack}>
-              <div className={styles.progressFill} style={{ width: `${progress}%` }} />
+              <div
+                className={styles.progressFill}
+                style={{ width: `${progress}%` }}
+              />
             </div>
           </>
         )}
@@ -343,7 +372,9 @@ export default function Receive() {
             <StatusBanner variant="success">File received</StatusBanner>
             <div className={styles.fileRow}>
               <span className={styles.fileName}>{result.name}</span>
-              <span className={styles.fileMeta}>{formatBytes(result.blob.size)}</span>
+              <span className={styles.fileMeta}>
+                {formatBytes(result.blob.size)}
+              </span>
             </div>
             <button className={styles.primaryButton} onClick={downloadFile}>
               <Download size={16} strokeWidth={2} />
