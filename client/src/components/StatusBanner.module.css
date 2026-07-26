@@ -1,0 +1,49 @@
+.banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 16px;
+  border-radius: var(--radius-full);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  line-height: 1;
+}
+
+.neutral {
+  color: var(--text-secondary);
+  background: var(--surface-hover);
+}
+
+.progress {
+  color: var(--primary-active);
+  background: var(--primary-soft);
+}
+
+.success {
+  color: var(--success-text);
+  background: var(--success-soft);
+}
+
+.error {
+  color: var(--error-text);
+  background: var(--error-soft);
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}

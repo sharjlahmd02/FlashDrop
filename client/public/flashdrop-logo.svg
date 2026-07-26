@@ -1,0 +1,31 @@
+<svg width="640" height="200" viewBox="0 0 640 200" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6B67F5"/>
+      <stop offset="100%" stop-color="#5753EA"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Icon: rounded square with flash-drop symbol -->
+  <rect x="0" y="0" width="200" height="200" rx="46" fill="url(#bgGrad)"/>
+
+  <!-- Symbol: lightning bolt merging into a drop, representing fast transfer between devices -->
+  <path d="M112 30
+           L58 108
+           L92 108
+           L82 172
+           C82 172 150 108 150 90
+           C150 78 138 74 128 78
+           L128 78
+           L146 30
+           Z"
+        fill="#FFFFFF"/>
+
+  <!-- small orbit dots suggesting connected devices -->
+  <circle cx="46" cy="60" r="7" fill="#FFFFFF" fill-opacity="0.55"/>
+  <circle cx="158" cy="150" r="7" fill="#FFFFFF" fill-opacity="0.55"/>
+
+  <!-- Wordmark -->
+  <text x="232" y="122" font-family="Helvetica, Arial, sans-serif" font-size="72" font-weight="700" fill="#5753EA">Flash<tspan fill="#2E2BAE">Drop</tspan></text>
+  <text x="234" y="150" font-family="Helvetica, Arial, sans-serif" font-size="19" font-weight="500" letter-spacing="3" fill="#8A87F0">SHARE ANYWHERE, INSTANTLY</text>
+</svg>
