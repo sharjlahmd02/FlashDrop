@@ -1,20 +1,37 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Html5Qrcode } from "html5-qrcode";
-import { QrCode, Keyboard, ArrowLeft, Download, Info } from "lucide-react";
+import {
+  QrCode,
+  Keyboard,
+  ArrowLeft,
+  Download,
+  Info,
+  File,
+  FolderDown,
+} from "lucide-react";
 import { getSocket } from "../lib/socket";
-import { createPeer, receiveFile } from "../lib/webrtc";
+import { createPeer, receiveFiles, sendCancelSignal } from "../lib/webrtc";
+import { formatBytes, truncateFilename } from "../lib/format";
+import { isSecureContextForCamera } from "../lib/browserSupport";
 import StatusBanner from "../components/StatusBanner.jsx";
 import styles from "./Transfer.module.css";
 
-function formatBytes(bytes) {
-  if (!bytes) return "0 B";
-  const units = ["B", "KB", "MB", "GB"];
-  const i = Math.min(
-    units.length - 1,
-    Math.floor(Math.log(bytes) / Math.log(1024)),
-  );
-  return `${(bytes / 1024 ** i).toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+function cameraErrorMessage(err) {
+  const name = err?.name || "";
+  if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+    return "Camera access was blocked. Allow camera permission in your browser settings, or enter the code manually.";
+  }
+  if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+    return "No camera found on this device. Enter the code manually instead.";
+  }
+  if (name === "NotReadableError" || name === "TrackStartError") {
+    return "Your camera is already in use by another app. Close it and try again.";
+  }
+  if (!isSecureContextForCamera()) {
+    return "Camera scanning needs a secure (HTTPS) connection. Enter the code manually instead.";
+  }
+  return "Couldn't access the camera. Enter the code manually instead.";
 }
 
 export default function Receive() {
@@ -24,14 +41,19 @@ export default function Receive() {
   const [stage, setStage] = useState("choose"); // choose | scan | enter | connecting | transferring | success | error
   const [digits, setDigits] = useState(Array(6).fill(""));
   const [progress, setProgress] = useState(0);
+  const [activeFileName, setActiveFileName] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
-  const [result, setResult] = useState(null); // { blob, name }
+  const [expectedFiles, setExpectedFiles] = useState([]); // [{name,size,mime}]
+  const [completedFiles, setCompletedFiles] = useState([]); // [{blob,name,size}]
+  const [zipping, setZipping] = useState(false);
 
   const peerRef = useRef(null);
   const scannerRef = useRef(null);
   const inputsRef = useRef([]);
   const joinedRef = useRef(false);
   const doneRef = useRef(false);
+  const abortRef = useRef(null);
+  const socketCleanupRef = useRef(() => {});
 
   const cleanupPeer = useCallback(() => {
     if (peerRef.current) {
@@ -56,8 +78,20 @@ export default function Receive() {
     return () => {
       cleanupPeer();
       stopScanner();
+      socketCleanupRef.current();
     };
   }, [cleanupPeer, stopScanner]);
+
+  useEffect(() => {
+    const handler = (e) => {
+      if (stage === "transferring" || stage === "connecting") {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [stage]);
 
   const joinWithCode = useCallback(
     (code) => {
@@ -66,16 +100,24 @@ export default function Receive() {
       stopScanner();
       const socket = getSocket();
       setStage("connecting");
+      setErrorMsg("");
+
+      const onConnectError = () => {
+        joinedRef.current = false;
+        setErrorMsg("Can't reach the FlashDrop server. Check your connection and try again.");
+        setStage("error");
+      };
+      socket.on("connect_error", onConnectError);
 
       socket.emit("join-room", code, (res) => {
         if (!res?.ok) {
           joinedRef.current = false;
           if (res?.error === "not-found") {
-            setErrorMsg("Code not found. Check and try again.");
+            setErrorMsg("That code doesn't match an active transfer. Double-check and try again.");
           } else if (res?.error === "room-full") {
-            setErrorMsg("This code is already in use.");
+            setErrorMsg("This code is already connected to another device.");
           } else {
-            setErrorMsg("Connection lost. Try again.");
+            setErrorMsg("Couldn't connect. Please try again.");
           }
           setStage("error");
           return;
@@ -93,55 +135,69 @@ export default function Receive() {
 
         peer.on("connect", async () => {
           setStage("transferring");
+          setProgress(0);
+          const controller = new AbortController();
+          abortRef.current = controller;
           try {
-            const { blob, name } = await receiveFile(peer, (pct) =>
-              setProgress(pct),
-            );
+            const results = await receiveFiles(peer, {
+              signal: controller.signal,
+              onBatchStart: (files) => setExpectedFiles(files),
+              onFileStart: (_i, meta) => setActiveFileName(meta.name),
+              onFileComplete: (_i, result) =>
+                setCompletedFiles((prev) => [...prev, result]),
+              onProgress: (_i, _filePct, overallPct) => setProgress(overallPct),
+            });
             doneRef.current = true;
-            setResult({ blob, name });
+            setCompletedFiles(results);
             setStage("success");
           } catch (err) {
-            console.error("[FlashDrop] receiveFile failed:", err);
-            setErrorMsg("Connection lost. Try again.");
+            if (err?.name === "TransferCancelledError") {
+              setErrorMsg(
+                err.byPeer ? "The sender cancelled the transfer." : "Transfer cancelled."
+              );
+            } else {
+              console.error("[FlashDrop] receiveFiles failed:", err);
+              setErrorMsg("Connection lost partway through. Please try again.");
+            }
             setStage("error");
+          } finally {
+            abortRef.current = null;
           }
         });
 
         peer.on("error", (err) => {
           console.error("[FlashDrop] peer error:", err);
-          setErrorMsg("Connection lost. Try again.");
+          setErrorMsg("Connection lost. Please try again.");
           setStage("error");
         });
 
-        peer._pc?.addEventListener("iceconnectionstatechange", () => {
-          console.log("[FlashDrop] ICE state:", peer._pc.iceConnectionState);
-        });
-        peer._pc?.addEventListener("connectionstatechange", () => {
-          console.log(
-            "[FlashDrop] connection state:",
-            peer._pc.connectionState,
-          );
-        });
-
-        socket.once("peer-left", () => {
+        const onPeerLeft = () => {
           if (!doneRef.current) {
-            console.warn("[FlashDrop] sender disconnected (peer-left)");
-            setErrorMsg("Connection lost. Try again.");
+            setErrorMsg("The sender disconnected. Please try again.");
             setStage("error");
           }
-        });
+        };
+        socket.once("peer-left", onPeerLeft);
 
-        socket.once("room-expired", () => {
-          setErrorMsg("This code expired. Generate a new one.");
+        const onRoomExpired = () => {
+          setErrorMsg("This code expired from inactivity. Ask the sender for a new one.");
           setStage("error");
-        });
+        };
+        socket.once("room-expired", onRoomExpired);
+
+        socketCleanupRef.current = () => {
+          socket.off("signal", onSignal);
+          socket.off("peer-left", onPeerLeft);
+          socket.off("room-expired", onRoomExpired);
+          socket.off("connect_error", onConnectError);
+        };
       });
     },
     [stopScanner],
   );
 
   useEffect(() => {
-    if (prefilledCode && prefilledCode.length === 6) {
+    if (prefilledCode && /^\d{6}$/.test(prefilledCode)) {
       joinWithCode(prefilledCode);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -176,8 +232,7 @@ export default function Receive() {
         );
       } catch (err) {
         console.error("[FlashDrop] camera error:", err);
-        const reason = err?.name ? ` (${err.name})` : "";
-        setErrorMsg(`Camera access needed to scan a QR code.${reason}`);
+        setErrorMsg(cameraErrorMessage(err));
         setStage("error");
       }
     }, 0);
@@ -218,18 +273,31 @@ export default function Receive() {
   const retry = () => {
     cleanupPeer();
     stopScanner();
-    getSocket().off("signal");
+    socketCleanupRef.current();
     joinedRef.current = false;
     doneRef.current = false;
     setDigits(Array(6).fill(""));
     setProgress(0);
+    setActiveFileName("");
     setErrorMsg("");
-    setResult(null);
+    setExpectedFiles([]);
+    setCompletedFiles([]);
     setStage("choose");
   };
 
-  const downloadFile = () => {
-    if (!result) return;
+  const cancelTransfer = () => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+      return;
+    }
+    sendCancelSignal(peerRef.current);
+    cleanupPeer();
+    socketCleanupRef.current();
+    setErrorMsg("Transfer cancelled.");
+    setStage("error");
+  };
+
+  const downloadOne = (result) => {
     const url = URL.createObjectURL(result.blob);
     const a = document.createElement("a");
     a.href = url;
@@ -238,6 +306,24 @@ export default function Receive() {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+  };
+
+  const downloadAllAsZip = async () => {
+    if (completedFiles.length === 0) return;
+    setZipping(true);
+    try {
+      const { default: JSZip } = await import("jszip");
+      const zip = new JSZip();
+      completedFiles.forEach((f) => zip.file(f.name, f.blob));
+      const content = await zip.generateAsync({ type: "blob" });
+      downloadOne({ blob: content, name: "flashdrop-files.zip" });
+    } catch (err) {
+      console.error("[FlashDrop] zip failed:", err);
+      // Fall back to downloading files individually rather than leaving the user stuck.
+      completedFiles.forEach((f) => downloadOne(f));
+    } finally {
+      setZipping(false);
+    }
   };
 
   if (stage === "choose") {
@@ -356,7 +442,11 @@ export default function Receive() {
         {stage === "transferring" && (
           <>
             <StatusBanner variant="progress">
-              Receiving file… {progress}%
+              Receiving
+              {expectedFiles.length > 1
+                ? ` · ${truncateFilename(activeFileName, 20)}`
+                : ""}
+              … {progress}%
             </StatusBanner>
             <div className={styles.progressTrack}>
               <div
@@ -364,22 +454,70 @@ export default function Receive() {
                 style={{ width: `${progress}%` }}
               />
             </div>
+            {expectedFiles.length > 1 && (
+              <p className={styles.hint}>
+                <Info size={13} strokeWidth={2} className={styles.hintIcon} aria-hidden="true" />
+                {completedFiles.length} of {expectedFiles.length} files received so far.
+              </p>
+            )}
+            <button type="button" className={styles.secondaryButton} onClick={cancelTransfer}>
+              Cancel
+            </button>
           </>
         )}
 
-        {stage === "success" && result && (
+        {stage === "success" && completedFiles.length > 0 && (
           <>
-            <StatusBanner variant="success">File received</StatusBanner>
-            <div className={styles.fileRow}>
-              <span className={styles.fileName}>{result.name}</span>
-              <span className={styles.fileMeta}>
-                {formatBytes(result.blob.size)}
-              </span>
-            </div>
-            <button className={styles.primaryButton} onClick={downloadFile}>
-              <Download size={16} strokeWidth={2} />
-              Save file
-            </button>
+            <StatusBanner variant="success">
+              {completedFiles.length > 1 ? "All files received" : "File received"}
+            </StatusBanner>
+
+            {completedFiles.length === 1 ? (
+              <div className={styles.fileRow}>
+                <span className={styles.fileName} title={completedFiles[0].name}>
+                  {truncateFilename(completedFiles[0].name)}
+                </span>
+                <span className={styles.fileMeta}>
+                  {formatBytes(completedFiles[0].blob.size)}
+                </span>
+              </div>
+            ) : (
+              <div className={styles.fileList}>
+                {completedFiles.map((f, idx) => (
+                  <div className={styles.filePreview} key={`${f.name}-${idx}`}>
+                    <span className={styles.fileIcon} aria-hidden="true">
+                      <File size={18} strokeWidth={2} />
+                    </span>
+                    <div className={styles.filePreviewText}>
+                      <span className={styles.fileName} title={f.name}>
+                        {truncateFilename(f.name)}
+                      </span>
+                      <span className={styles.fileMeta}>{formatBytes(f.blob.size)}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className={styles.clearButton}
+                      onClick={() => downloadOne(f)}
+                      aria-label={`Download ${f.name}`}
+                    >
+                      <Download size={16} strokeWidth={2} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {completedFiles.length === 1 ? (
+              <button className={styles.primaryButton} onClick={() => downloadOne(completedFiles[0])}>
+                <Download size={16} strokeWidth={2} />
+                Save file
+              </button>
+            ) : (
+              <button className={styles.primaryButton} onClick={downloadAllAsZip} disabled={zipping}>
+                <FolderDown size={16} strokeWidth={2} />
+                {zipping ? "Zipping…" : "Download all as .zip"}
+              </button>
+            )}
           </>
         )}
       </div>

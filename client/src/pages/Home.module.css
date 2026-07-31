@@ -145,3 +145,113 @@
     font-size: var(--fs-4xl);
   }
 }
+
+/* --- How it works --- */
+.howItWorks {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-5);
+}
+
+.sectionTitle {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text-primary);
+  align-self: flex-start;
+}
+
+.stepsGrid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--sp-3);
+}
+
+.step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: var(--sp-5) var(--sp-4) var(--sp-4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.stepNumber {
+  position: absolute;
+  top: var(--sp-3);
+  right: var(--sp-4);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.stepIconWrap {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 2px;
+}
+
+.stepTitle {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.stepDesc {
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.trustRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  max-width: 480px;
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--surface-hover);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  font-size: var(--fs-2xs);
+  line-height: 1.55;
+  text-align: left;
+}
+
+.trustRow svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--success-text);
+}
+
+@media (min-width: 640px) {
+  .stepsGrid {
+    grid-template-columns: 1fr 1fr;
+    gap: var(--sp-4);
+  }
+}
+
+@media (min-width: 860px) {
+  .howItWorks {
+    gap: var(--sp-6);
+  }
+
+  .sectionTitle {
+    font-size: var(--fs-lg);
+  }
+
+  .step {
+    padding: var(--sp-6) var(--sp-5) var(--sp-5);
+  }
+}
